@@ -1,0 +1,291 @@
+% Incident variable file (editable)
+% This file is consumed by both the report and the slide deck.
+% Fill in each variable below. Leave the default N/A for any field that is
+% not applicable or not yet known at the time of writing.
+
+%==============================================================================
+% Var: IncidentTitle
+% Expected: Full title of the incident. Displayed on the report cover page,
+%           the slide deck cover, and embedded in the PDF metadata title.
+%           Use \\ to insert a line break if the title is long.
+% Example:  SQL Server Compromise\\(CARMINE-VM2-ETI)
+%==============================================================================
+\newcommand{\IncidentTitle}{}
+
+%==============================================================================
+% Var: IncidentDate
+% Expected: Date when the incident occurred or was first detected.
+%           This is NOT the report generation date (that is added automatically).
+%           Shown on the cover page, assessment table, and slide cover.
+% Example:  13/03/2026
+%==============================================================================
+\newcommand{\IncidentDate}{}
+
+%==============================================================================
+% Var: IncidentType
+% Expected: Short classification label describing the nature of the incident.
+%           Shown on the cover page, assessment table, and PDF subject metadata.
+% Example:  SQL Server Exploitation / Unauthorised Remote Access
+%           Ransomware / Data Encryption
+%           Phishing / Business Email Compromise
+%==============================================================================
+\newcommand{\IncidentType}{}
+
+%==============================================================================
+% Var: Severity
+% Expected: Estimated severity of the incident. Rendered in alert colour on
+%           the cover page, assessment table, and slide cover.
+% Possible values:
+%   - Info
+%   - Low
+%   - Medium
+%   - High
+%   - Critical
+%==============================================================================
+\newcommand{\Severity}{}
+
+%==============================================================================
+% Var: IncidentOrigin
+% Expected: Origin of the attack or incident trigger.
+%           Shown on the cover page and assessment table.
+% Example:  External
+%           Internal
+%           Supply Chain
+%           Unknown
+%==============================================================================
+\newcommand{\IncidentOrigin}{}
+
+%==============================================================================
+% Var: AffectedUsers
+% Expected: Number or description of affected users/accounts.
+%           Shown in the assessment table.
+% Example:  3 domain accounts
+%           Unknown -- investigation ongoing
+%           N/A  (if no user accounts were impacted)
+%==============================================================================
+\newcommand{\AffectedUsers}{N/A}
+
+%==============================================================================
+% Var: IncidentDuration
+% Expected: How long the incident was active or went undetected.
+%           Shown in the assessment table.
+% Example:  Detected and contained on 13/03/2026 (same day)
+%           ~40 minutes between first alert and full containment
+%           N/A  (if duration cannot be determined)
+%==============================================================================
+\newcommand{\IncidentDuration}{N/A}
+
+%==============================================================================
+% Var: GeographicDistribution
+% Expected: Locations, sites, or assets affected by the incident.
+%           Shown in the assessment table.
+% Example:  Portugal -- CARMINE-VM2-ETI (172.16.117.11)
+%           Multi-site: Lisbon HQ, Porto branch
+%           N/A
+%==============================================================================
+\newcommand{\GeographicDistribution}{N/A}
+
+%==============================================================================
+% Var: EconomicImpact
+% Expected: Estimated financial, operational, or regulatory impact.
+%           Shown in the assessment table.
+% Example:  High -- potential GDPR notification obligation, ERP downtime
+%           Low -- no data exfiltration confirmed, containment same day
+%           N/A  (if impact is undetermined at time of writing)
+%==============================================================================
+\newcommand{\EconomicImpact}{N/A}
+
+%==============================================================================
+% Var: IncidentSummary
+% Expected: Full narrative executive summary of the incident. Used as the
+%           standalone executive summary page in the report and the
+%           corresponding slide. Can span multiple paragraphs (separate with
+%           a blank line).
+% Tip:      Write for a non-technical executive audience.
+%==============================================================================
+\newcommand{\IncidentSummary}{N/A}
+
+%==============================================================================
+% Var: IncidentSummaryShort
+% Expected: One or two sentence summary of the incident.
+%           Displayed in the "Summary / Description" row of the assessment
+%           table (report and slides). Should be self-contained and concise
+%           enough to fit within a table cell.
+%==============================================================================
+\newcommand{\IncidentSummaryShort}{N/A}
+
+%==============================================================================
+% Var: IncidentEffects
+% Expected: Observable effects or consequences of the incident (what happened
+%           as a direct result). Shown in the assessment table.
+% Example:  OS-level execution blocked by EDR; server isolated same day;
+%           49-day syslog gap limits full reconstruction of attacker activity
+%==============================================================================
+\newcommand{\IncidentEffects}{N/A}
+
+%==============================================================================
+% Var: RootCause
+% Expected: Brief root cause description. Shown in the assessment table and
+%           used as a header in the attack analysis slide.
+% Example:  Port 1433 exposed to internet via unrestricted DNAT; weak sa
+%           password susceptible to brute force; SQL Server unpatched since 2019
+%==============================================================================
+\newcommand{\RootCause}{N/A}
+
+%==============================================================================
+% Var: AffectedSystems
+% Expected: Python-style list of affected systems and assets. The report
+%           generator converts this into a bulleted list automatically.
+%           Each entry should identify the hostname, IP, role, and/or OS.
+% Format:   ['System 1 -- description', 'System 2 -- description', ...]
+% Example:  ['CARMINE-VM2-ETI (172.16.117.11) -- Windows Server, QEMU/KVM VM',
+%            'MSSQL\$ETICADATA -- SQL Server 2019 RTM (unpatched since 2019)',
+%            'Firewall DNAT rules -- port 1433 forwarded without IP filtering']
+%==============================================================================
+\newcommand{\AffectedSystems}{N/A}
+
+%==============================================================================
+% Var: DetectionDescription
+% Expected: How and when the incident was detected. Describes the tooling,
+%           alerts, or human actions that identified the incident.
+%           Used in the "Detection Activity" subsection of the report.
+% Tip:      Include alert names, ticket IDs, and SIEM rule names where available.
+%==============================================================================
+\newcommand{\DetectionDescription}{N/A}
+
+%==============================================================================
+% Var: Vulnerabilities
+% Expected: Security weaknesses, misconfigurations, or CVEs that were
+%           exploited or contributed to the incident. Used in the
+%           "Vulnerabilities" subsection of the report.
+% Tip:      Include CVE IDs and CVSS scores where available.
+%==============================================================================
+\newcommand{\Vulnerabilities}{N/A}
+
+%==============================================================================
+% Var: AttackAnalysis
+% Expected: Technical narrative of the full attack chain (TTPs, tools used,
+%           lateral movement, persistence, etc.). Used in the "Attack Analysis"
+%           subsection of the report and in the corresponding slide.
+% Tip:      Reference MITRE ATT&CK technique IDs where applicable
+%           (e.g., T1110 Brute Force, T1059.001 PowerShell).
+%==============================================================================
+\newcommand{\AttackAnalysis}{N/A}
+
+%==============================================================================
+% Var: ConclusionText
+% Expected: Concluding remarks summarising the incident, response outcome,
+%           and any outstanding obligations. Used in the "Conclusion" section
+%           of the report and the conclusion slide.
+% Tip:      Mention containment status, key findings, and regulatory
+%           obligations (e.g., GDPR notification assessment).
+%==============================================================================
+\newcommand{\ConclusionText}{N/A}
+
+%==============================================================================
+% Var: LessonsLearnedText
+% Expected: Key lessons and process improvements identified after the incident.
+%           Reserved for future use in report templates.
+% Example:  Alerts must be actioned within 24 hours of receipt.
+%           Syslog continuity checks to be added to monthly monitoring review.
+%==============================================================================
+\newcommand{\LessonsLearnedText}{N/A}
+
+%==============================================================================
+% Var: AnnexesText
+% Expected: Reference to any annexes, attached evidence, or external documents
+%           included with the report. Used in the "Annexes" section of the
+%           report and the references slide.
+% Example:  Annex A -- Sophos Central alert screenshots (attached)
+%           N/A  (if no annexes)
+%==============================================================================
+\newcommand{\AnnexesText}{N/A}
+
+%==============================================================================
+% Var: ExecutiveTakeaway
+% Expected: One sentence takeaway for executive stakeholders. Auto-populated
+%           by the generator from \IncidentDuration and \Severity, but can
+%           be replaced here with a more precise, hand-crafted statement.
+% Example:  The incident was contained within 4 hours at High severity.
+%           The immediate priority was to remove the exposed attack surface.
+%==============================================================================
+\newcommand{\ExecutiveTakeaway}{The incident was contained within N/A at High severity. The immediate priority was to reduce user impact and remove the attack vector.}
+
+%==============================================================================
+% Var: TimelineRows
+% Expected: Rows for the incident timeline table in the report.
+%           Each row is: <timestamp> & <event description> \\
+%           Timestamps can be dates, times, or ranges -- keep them consistent.
+% Format:
+%   DD Mon YYYY HH:MM & Event description \\
+%   DD Mon YYYY HH:MM & Another event \\
+%==============================================================================
+\newcommand{\TimelineRows}{%
+N/A & N/A \\
+}
+
+%==============================================================================
+% Var: ImmediateActionsItems
+% Expected: \item list of immediate containment and response actions taken
+%           during or immediately after the incident. Used in the "Actions
+%           Implemented" section of the report and the corresponding slide.
+% Format:
+%   \item Isolated affected server from the network
+%   \item Revoked compromised credentials
+%==============================================================================
+\newcommand{\ImmediateActionsItems}{%
+\item N/A
+}
+
+%==============================================================================
+% Var: PostIncidentActionsItems
+% Expected: \item list of mid-range (days to weeks) remediation and hardening
+%           actions. Used in the "Post-Incident Actions" section of the report
+%           and the mid-range column of the corresponding slide.
+% Format:
+%   \item Patch all affected systems to latest cumulative update
+%   \item Restrict firewall DNAT rules to authorised source IPs only
+%==============================================================================
+\newcommand{\PostIncidentActionsItems}{%
+\item N/A
+}
+
+%==============================================================================
+% Var: LongTermActionsItems
+% Expected: \item list of long-term (weeks to months) strategic improvement
+%           actions. Used in the "Post-Incident Actions" section of the report
+%           and the long-term column of the corresponding slide.
+% Format:
+%   \item Implement a vulnerability management and patching programme
+%   \item Deploy SIEM with minimum 12-month log retention
+%==============================================================================
+\newcommand{\LongTermActionsItems}{%
+\item N/A
+}
+
+%==============================================================================
+% Var: ActionPlanRows
+% Expected: Rows for the remediation action plan table.
+%           Each row is: <action> & <owner> & <target date> \\
+%           Reserved for future use in report templates.
+% Format:
+%   Patch SQL Server to KB5077470 & IT Team & 2026-03-20 \\
+%   Restrict DNAT rules & Network Team & 2026-03-18 \\
+%==============================================================================
+\newcommand{\ActionPlanRows}{%
+N/A & N/A & N/A \\
+}
+
+%==============================================================================
+% Var: ReferencesItems
+% Expected: \item list of references, tools, tickets, or documents cited in
+%           the report. Used in the "References" section of the report and
+%           the references slide.
+% Format:
+%   \item Sophos Central Case 3-807754
+%   \item RT Ticket \#1199467
+%   \item MITRE ATT\&CK -- T1110 Brute Force
+%==============================================================================
+\newcommand{\ReferencesItems}{%
+\item N/A
+}

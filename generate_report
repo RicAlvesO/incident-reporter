@@ -1,0 +1,1338 @@
+#!/usr/bin/env python3
+"""
+generate_report.py
+
+Generate a detailed incident response report and an executive slide deck
+from a single set of incident inputs.
+
+Usage:
+  python generate_report.py
+  python generate_report.py --lang en
+  python generate_report.py --demo
+  python generate_report.py --demo --lang en
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+try:
+    import jinja2
+except ImportError:
+    sys.exit(
+        "[ERROR] The 'jinja2' package is not installed.\n"
+        "Run: pip install jinja2"
+    )
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES_DIR = os.path.join(BASE_DIR, "inputs/templates")
+OUTPUT_DIR = os.path.join(BASE_DIR, "outputs")
+INPUTS_DIR = os.path.join(BASE_DIR, "inputs")
+CONFIG_DIR = os.path.join(BASE_DIR, "config")
+BRANDING_CONFIG_PATH = os.path.join(CONFIG_DIR, "branding.json")
+
+
+DEFAULT_BRANDING_CONFIG = {
+    "brand": {
+        "primary": "CD0000",
+        "success": "5C5C5C",
+        "alert": "C20100",
+        "warning": "EDEF00",
+        "info": "24CBE5",
+        "neutral": "5C5C5C",
+        "surface": "F9F9F9",
+        "dark": "000000",
+        "soft": "DCDDDE",
+    },
+    "company": {
+        "name": {
+            "pt": "Organizacao",
+            "en": "Organization",
+        },
+        "department": {
+            "pt": "Departamento de Ciberseguranca",
+            "en": "Cybersecurity Department",
+        },
+        "security_team": {
+            "pt": "Equipa de Seguranca / SOC",
+            "en": "Security Team / SOC",
+        },
+        "contact_email": "soc@organizacao.pt",
+        "logo_source": "config/logo.png",
+    },
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def load_branding_config() -> dict:
+    if not os.path.exists(BRANDING_CONFIG_PATH):
+        return DEFAULT_BRANDING_CONFIG
+
+    with open(BRANDING_CONFIG_PATH, "r", encoding="utf-8") as file_handle:
+        loaded = json.load(file_handle)
+
+    return _deep_merge(DEFAULT_BRANDING_CONFIG, loaded)
+
+
+def _localized_config_value(config_value: object, language: str) -> str:
+    if isinstance(config_value, dict):
+        if language in config_value:
+            return str(config_value[language])
+        if "default" in config_value:
+            return str(config_value["default"])
+        return str(next(iter(config_value.values())))
+    return str(config_value)
+
+
+LANGUAGE_PACKS = {
+    "pt": {
+        "babel_language": "portuguese",
+        "defaults": {
+            "severity": "Alta",
+            "origin": "Externa",
+            "not_available": "N/A",
+        },
+        "messages": {
+            "banner_title": "GERADOR DE RELATORIO DE RESPOSTA A INCIDENTE",
+            "banner_subtitle": "Introduza os detalhes do incidente. Prima Enter para aceitar valores predefinidos.",
+            "required": "Campo obrigatorio. Introduza um valor.",
+            "multiline_hint": "linha vazia para terminar",
+            "list_hint": "linha vazia para terminar",
+            "timeline_title": "Timeline do Incidente",
+            "timeline_event": "Evento",
+            "timeline_time": "Data/Hora (ex: 09h30)",
+            "timeline_description": "Descricao",
+            "general_section": "Informacao Geral",
+            "analysis_section": "Analise do Incidente",
+            "response_section": "Medidas Implementadas",
+            "conclusion_section": "Conclusao",
+            "references_section": "Referencias e Anexos",
+            "using_demo": "[DEMO] A usar dados de exemplo pre-preenchidos...",
+            "generating_report": "[1/2] Gerando relatorio detalhado...",
+            "generating_slides": "[2/2] Gerando apresentacao executiva...",
+            "generated_tex": "  OK .tex gerado:",
+            "generated_pdf": "  OK PDF gerado:",
+            "generated_files": "FICHEIROS GERADOS:",
+            "success": "Processo concluido com sucesso.",
+            "cancelled": "Operacao cancelada pelo utilizador.",
+            "template_not_found": "Template nao encontrado",
+            "pdflatex_missing": "[AVISO] pdflatex nao encontrado no PATH. Os ficheiros .tex foram gerados mas nao foram compilados para PDF.",
+            "pdflatex_failed": "[ERRO] pdflatex falhou",
+        },
+        "labels": {
+            "short_title": "Resposta a Incidente",
+            "report_title": "Relatorio de Resposta a Incidente",
+            "slides_title": "Resumo Executivo do Incidente",
+            "confidential": "DOCUMENTO CONFIDENCIAL",
+            "table_of_contents": "Indice",
+            "introduction": "Introducao",
+            "incident_analysis": "Analise do Incidente",
+            "affected_systems": "Sistemas Afetados",
+            "detection_activity": "Detecao e Atividade Suspeita",
+            "vulnerabilities": "Identificacao de Vulnerabilidades",
+            "attack_analysis": "Analise do Ataque",
+            "timeline": "Timeline do Incidente",
+            "implemented_measures": "Medidas Implementadas",
+            "follow_up_actions": "Acoes de Follow-up",
+            "actions_implemented": "Acoes Implementadas",
+            "immediate_actions": "Acoes Imediatas",
+            "post_incident_actions": "Acoes Pos-Incidente",
+            "mid_range_actions": "Acoes de Medio Prazo",
+            "long_term_actions": "Acoes de Longo Prazo",
+            "immediate_window": "0-72 horas",
+            "mid_range_window": "1-2 semanas",
+            "long_term_window": "2+ semanas",
+            "action_plan": "Plano de Acao por Prazo",
+            "time_range": "Janela Temporal",
+            "action": "Acao",
+            "owner": "Responsavel",
+            "incident_assessment": "Avaliacao do Incidente",
+            "conclusion": "Conclusao",
+            "lessons_learned": "Licoes Aprendidas",
+            "references": "Referencias",
+            "annexes": "Anexos",
+            "incident_date": "Data de Deteccao",
+            "incident_type": "Tipo de Incidente",
+            "severity": "Severidade",
+            "origin": "Origem",
+            "generation_date": "Data de Geracao",
+            "summary_description": "Descricao Resumida",
+            "effects": "Efeitos Produzidos",
+            "root_cause": "Causa Raiz",
+            "affected_users": "Numero de Utilizadores Afetados",
+            "incident_duration": "Duracao do Incidente",
+            "geographic_distribution": "Distribuicao Geografica",
+            "economic_impact": "Impacto nas Atividades Economicas",
+            "criterion": "Criterio",
+            "assessment": "Avaliacao",
+            "executive_summary": "Resumo Executivo",
+            "key_message": "Mensagem Principal",
+            "identification": "Identificacao",
+            "impact": "Impacto",
+            "moment": "Momento",
+            "event": "Evento",
+            "executive_readout": "Leitura Executiva",
+            "closing_note": "Sumario executivo para apresentacao a direcao",
+            "contact": "Contacto",
+            "thank_you": "Obrigado",
+            "questions": "Questoes?",
+            "takeaway_sentence": "O incidente foi contido em {duration} com severidade {severity}. A prioridade imediata foi limitar o impacto nos utilizadores e eliminar o vetor de ataque.",
+        },
+        "prompts": {
+            "incident_title": "Titulo do Incidente",
+            "incident_date": "Data de Deteccao (dd/mm/yyyy)",
+            "incident_type": "Tipo de Incidente (ex: Phishing, Ransomware, DDoS)",
+            "severity": "Severidade",
+            "origin": "Origem (Externa / Interna)",
+            "affected_users": "Numero de Utilizadores Afetados (ex: 23 impacto alto)",
+            "incident_duration": "Duracao do Incidente (ex: 4 horas)",
+            "geographic_distribution": "Distribuicao Geografica (ex: Portugal, Espanha)",
+            "economic_impact": "Impacto Economico (ex: Moderado, EUR 10.000)",
+            "incident_summary": "Introducao / Descricao do Incidente",
+            "incident_summary_short": "Descricao Resumida (1 linha concisa)",
+            "incident_effects": "Efeitos Produzidos (principal consequencia)",
+            "root_cause": "Causa Raiz (ponto de entrada)",
+            "affected_systems": "Sistemas Afetados",
+            "detection_description": "Detecao e Atividade Suspeita",
+            "vulnerabilities": "Vulnerabilidades Identificadas",
+            "attack_analysis": "Analise do Ataque (TTPs, tecnicas utilizadas)",
+            "immediate_actions": "Acoes Imediatas (uma por linha)",
+            "post_incident_actions": "Acoes Pos-Incidente (uma por linha)",
+            "action_plan": "Plano de Acao por Prazo",
+            "action_window": "Janela temporal (ex: 0-24h, 2-7 dias)",
+            "action_item": "Acao a executar",
+            "action_owner": "Responsavel (equipa/papel)",
+            "conclusion": "Conclusao",
+            "lessons_learned": "Licoes Aprendidas",
+            "references": "Referencias (uma por linha)",
+            "annexes": "Informacao sobre Anexos",
+        },
+    },
+    "en": {
+        "babel_language": "english",
+        "defaults": {
+            "severity": "High",
+            "origin": "External",
+            "not_available": "N/A",
+        },
+        "messages": {
+            "banner_title": "INCIDENT RESPONSE REPORT GENERATOR",
+            "banner_subtitle": "Enter the incident details. Press Enter to accept default values.",
+            "required": "Required field. Please provide a value.",
+            "multiline_hint": "empty line to finish",
+            "list_hint": "empty line to finish",
+            "timeline_title": "Incident Timeline",
+            "timeline_event": "Event",
+            "timeline_time": "Date/Time (for example 09:30)",
+            "timeline_description": "Description",
+            "general_section": "General Information",
+            "analysis_section": "Incident Analysis",
+            "response_section": "Response Measures",
+            "conclusion_section": "Conclusion",
+            "references_section": "References and Annexes",
+            "using_demo": "[DEMO] Using pre-filled sample data...",
+            "generating_report": "[1/2] Generating detailed report...",
+            "generating_slides": "[2/2] Generating executive presentation...",
+            "generated_tex": "  OK .tex generated:",
+            "generated_pdf": "  OK PDF generated:",
+            "generated_files": "GENERATED FILES:",
+            "success": "Process completed successfully.",
+            "cancelled": "Operation cancelled by user.",
+            "template_not_found": "Template not found",
+            "pdflatex_missing": "[WARNING] pdflatex was not found in PATH. The .tex files were generated but not compiled to PDF.",
+            "pdflatex_failed": "[ERROR] pdflatex failed",
+        },
+        "labels": {
+            "short_title": "Incident Response",
+            "report_title": "Incident Response Report",
+            "slides_title": "Executive Incident Summary",
+            "confidential": "CONFIDENTIAL DOCUMENT",
+            "table_of_contents": "Contents",
+            "introduction": "Introduction",
+            "incident_analysis": "Incident Analysis",
+            "affected_systems": "Affected Systems",
+            "detection_activity": "Detection and Suspicious Activity",
+            "vulnerabilities": "Vulnerability Identification",
+            "attack_analysis": "Attack Analysis",
+            "timeline": "Incident Timeline",
+            "implemented_measures": "Implemented Measures",
+            "follow_up_actions": "Follow-up Actions",
+            "actions_implemented": "Implemented Actions",
+            "immediate_actions": "Immediate Actions",
+            "post_incident_actions": "Post-Incident Actions",
+            "mid_range_actions": "Mid-Range Actions",
+            "long_term_actions": "Long-Term Actions",
+            "immediate_window": "0-72 hours",
+            "mid_range_window": "1-2 weeks",
+            "long_term_window": "2+ weeks",
+            "action_plan": "Action Plan by Time Range",
+            "time_range": "Time Range",
+            "action": "Action",
+            "owner": "Owner",
+            "incident_assessment": "Incident Assessment",
+            "conclusion": "Conclusion",
+            "lessons_learned": "Lessons Learned",
+            "references": "References",
+            "annexes": "Annexes",
+            "incident_date": "Detection Date",
+            "incident_type": "Incident Type",
+            "severity": "Severity",
+            "origin": "Origin",
+            "generation_date": "Generation Date",
+            "summary_description": "Summary Description",
+            "effects": "Effects Produced",
+            "root_cause": "Root Cause",
+            "affected_users": "Affected Users",
+            "incident_duration": "Incident Duration",
+            "geographic_distribution": "Geographic Distribution",
+            "economic_impact": "Economic Impact",
+            "criterion": "Criterion",
+            "assessment": "Assessment",
+            "executive_summary": "Executive Summary",
+            "key_message": "Key Message",
+            "identification": "Identification",
+            "impact": "Impact",
+            "moment": "Moment",
+            "event": "Event",
+            "executive_readout": "Executive Readout",
+            "closing_note": "Executive incident summary for leadership presentation",
+            "contact": "Contact",
+            "thank_you": "Thank you",
+            "questions": "Questions?",
+            "takeaway_sentence": "The incident was contained within {duration} at {severity} severity. The immediate priority was to reduce user impact and remove the attack vector.",
+        },
+        "prompts": {
+            "incident_title": "Incident Title",
+            "incident_date": "Detection Date (dd/mm/yyyy)",
+            "incident_type": "Incident Type (for example Phishing, Ransomware, DDoS)",
+            "severity": "Severity",
+            "origin": "Origin (External / Internal)",
+            "affected_users": "Affected Users (for example 23 high impact)",
+            "incident_duration": "Incident Duration (for example 4 hours)",
+            "geographic_distribution": "Geographic Distribution (for example Portugal, Spain)",
+            "economic_impact": "Economic Impact (for example Moderate, EUR 10,000)",
+            "incident_summary": "Introduction / Incident Description",
+            "incident_summary_short": "Short Summary (1 concise line)",
+            "incident_effects": "Effects Produced (main consequence)",
+            "root_cause": "Root Cause (entry point)",
+            "affected_systems": "Affected Systems",
+            "detection_description": "Detection and Suspicious Activity",
+            "vulnerabilities": "Identified Vulnerabilities",
+            "attack_analysis": "Attack Analysis (TTPs, techniques used)",
+            "immediate_actions": "Immediate Actions (one per line)",
+            "post_incident_actions": "Post-Incident Actions (one per line)",
+            "action_plan": "Action Plan by Time Range",
+            "action_window": "Time range (for example 0-24h, Days 2-7)",
+            "action_item": "Action to execute",
+            "action_owner": "Owner (team/role)",
+            "conclusion": "Conclusion",
+            "lessons_learned": "Lessons Learned",
+            "references": "References (one per line)",
+            "annexes": "Annex information",
+        },
+    },
+}
+
+
+_LATEX_SPECIAL = re.compile(r"([\\&%$#_{}~^])")
+_LATEX_MAPPING = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\^{}",
+}
+
+_PARAGRAPH_FIELDS = {
+    "incident_summary",
+    "affected_systems",
+    "detection_description",
+    "vulnerabilities",
+    "attack_analysis",
+    "immediate_actions",
+    "post_incident_actions",
+    "conclusion",
+    "lessons_learned",
+    "annexes",
+}
+
+_INLINE_FIELDS = {
+    "incident_title",
+    "incident_date",
+    "incident_type",
+    "severity",
+    "incident_origin",
+    "affected_users",
+    "incident_duration",
+    "geographic_distribution",
+    "economic_impact",
+    "incident_summary_short",
+    "incident_effects",
+    "root_cause",
+    "executive_takeaway",
+}
+
+
+def latex_escape(value: str) -> str:
+    return _LATEX_SPECIAL.sub(lambda match: _LATEX_MAPPING[match.group()], str(value))
+
+
+def latex_paragraph(value: str) -> str:
+    lines = value.split("\n")
+    escaped = [latex_escape(line) for line in lines]
+    return "\n\n".join(escaped)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate an incident response report and presentation."
+    )
+    parser.add_argument("--demo", action="store_true", help="Use demo incident data")
+    parser.add_argument(
+        "--lang",
+        choices=("pt", "en"),
+        default=None,
+        help="Language for the report and presentation",
+    )
+    parser.add_argument(
+        "--input-file",
+        default=None,
+        help="Path to a JSON file with incident variables (skips terminal prompts)",
+    )
+    parser.add_argument(
+        "--no-save-input",
+        action="store_true",
+        help="Do not save a copy of collected/demo variables into inputs/",
+    )
+    return parser.parse_args()
+
+
+def _prompt(question: str, required_message: str, default: str = "") -> str:
+    hint = f" [{default}]" if default else ""
+    while True:
+        answer = input(f"  {question}{hint}: ").strip()
+        if answer:
+            return answer
+        if default:
+            return default
+        print(f"    ! {required_message}")
+
+
+def _prompt_multiline(label: str, hint: str, empty_value: str) -> str:
+    print(f"  {label} ({hint}):")
+    lines = []
+    while True:
+        line = input("    > ")
+        if not line:
+            break
+        lines.append(line)
+    return "\n".join(lines) if lines else empty_value
+
+
+def _prompt_list(label: str, hint: str) -> list[str]:
+    print(f"  {label} ({hint}):")
+    items = []
+    idx = 1
+    while True:
+        item = input(f"    [{idx}] ").strip()
+        if not item:
+            break
+        items.append(item)
+        idx += 1
+    return items
+
+
+def _split_lines(value: str) -> list[str]:
+    return [line.strip() for line in str(value).splitlines() if line.strip()]
+
+
+def _normalize_text_list(value: object, fallback: str) -> list[str]:
+    if isinstance(value, list):
+        normalized = [str(item).strip() for item in value if str(item).strip()]
+        return normalized or [fallback]
+    if isinstance(value, str):
+        normalized = _split_lines(value)
+        return normalized or [fallback]
+    return [fallback]
+
+
+def _prompt_timeline(pack: dict) -> list[dict]:
+    messages = pack["messages"]
+    defaults = pack["defaults"]
+    print(f"\n  --- {messages['timeline_title']} ({messages['multiline_hint']}) ---")
+    events = []
+    idx = 1
+    while True:
+        print(f"    {messages['timeline_event']} {idx}:")
+        time_str = input(f"      {messages['timeline_time']}: ").strip()
+        if not time_str:
+            break
+        description = input(f"      {messages['timeline_description']}: ").strip() or defaults["not_available"]
+        events.append({"time": time_str, "description": description})
+        idx += 1
+    return events
+
+
+def _prompt_action_plan(pack: dict) -> list[dict]:
+    prompts = pack["prompts"]
+    messages = pack["messages"]
+    defaults = pack["defaults"]
+    print(f"\n  --- {prompts['action_plan']} ({messages['multiline_hint']}) ---")
+    plan_items = []
+    idx = 1
+    while True:
+        print(f"    {messages['timeline_event']} {idx}:")
+        time_range = input(f"      {prompts['action_window']}: ").strip()
+        if not time_range:
+            break
+        action = input(f"      {prompts['action_item']}: ").strip() or defaults["not_available"]
+        owner = input(f"      {prompts['action_owner']}: ").strip() or defaults["not_available"]
+        plan_items.append(
+            {
+                "time_range": time_range,
+                "action": action,
+                "owner": owner,
+            }
+        )
+        idx += 1
+    return plan_items
+
+
+def _sanitize_slug(value: str) -> str:
+    slug = re.sub(r"[^\w\s-]", "", value)
+    slug = re.sub(r"[\s]+", "_", slug).strip("_")[:50]
+    return slug or "incident"
+
+
+def _default_input_payload(language: str) -> dict:
+    defaults = LANGUAGE_PACKS[language]["defaults"]
+    return {
+        "language": language,
+        "incident_title": "",
+        "incident_date": datetime.now().strftime("%d/%m/%Y"),
+        "incident_type": "",
+        "severity": defaults["severity"],
+        "incident_origin": defaults["origin"],
+        "affected_users": defaults["not_available"],
+        "incident_duration": defaults["not_available"],
+        "geographic_distribution": defaults["not_available"],
+        "economic_impact": defaults["not_available"],
+        "incident_summary": defaults["not_available"],
+        "incident_summary_short": defaults["not_available"],
+        "incident_effects": defaults["not_available"],
+        "root_cause": defaults["not_available"],
+        "affected_systems": defaults["not_available"],
+        "detection_description": defaults["not_available"],
+        "vulnerabilities": defaults["not_available"],
+        "attack_analysis": defaults["not_available"],
+        "timeline_events": [],
+        "immediate_actions": [defaults["not_available"]],
+        "post_incident_actions": [defaults["not_available"]],
+        "action_plan": [],
+        "conclusion": defaults["not_available"],
+        "lessons_learned": defaults["not_available"],
+        "references": [defaults["not_available"]],
+        "annexes": defaults["not_available"],
+    }
+
+
+def _to_paragraph_tex(value: str) -> str:
+    return latex_paragraph(str(value))
+
+
+def _to_items_tex(items: list[str]) -> str:
+    return "\n".join(f"\\item {latex_escape(item)}" for item in items)
+
+
+def _to_timeline_rows_tex(events: list[dict], fallback: str) -> str:
+    if not events:
+        return f"{latex_escape(fallback)} & {latex_escape(fallback)} \\\\" 
+    rows = []
+    for event in events:
+        rows.append(
+            f"{latex_escape(str(event.get('time', fallback)))} & "
+            f"{latex_escape(str(event.get('description', fallback)))} \\\\" 
+        )
+    return "\n".join(rows)
+
+
+def _to_timeline_items_tex(events: list[dict], fallback: str) -> str:
+    if not events:
+        return f"\\item {latex_escape(fallback)}"
+    items = []
+    for event in events:
+        time_text = latex_escape(str(event.get("time", fallback)))
+        description_text = latex_escape(str(event.get("description", fallback)))
+        items.append(f"\\item \\textbf{{{time_text}}}: {description_text}")
+    return "\n".join(items)
+
+
+def _to_action_plan_rows_tex(plan: list[dict], fallback: str) -> str:
+    if not plan:
+        return (
+            f"{latex_escape(fallback)} & {latex_escape(fallback)} & "
+            f"{latex_escape(fallback)} \\\\" 
+        )
+    rows = []
+    for item in plan:
+        rows.append(
+            f"{latex_escape(str(item.get('time_range', fallback)))} & "
+            f"{latex_escape(str(item.get('action', fallback)))} & "
+            f"{latex_escape(str(item.get('owner', fallback)))} \\\\" 
+        )
+    return "\n".join(rows)
+
+
+def _to_long_term_actions_items_tex(plan: list[dict], fallback: str) -> str:
+    if not plan:
+        return f"\\item {latex_escape(fallback)}"
+
+    long_term_entries = []
+    for item in plan:
+        time_range = str(item.get("time_range", "")).lower()
+        if any(token in time_range for token in ["long", "30", "month", "quarter", "2+", ">2"]):
+            action_text = latex_escape(str(item.get("action", fallback)))
+            owner_text = latex_escape(str(item.get("owner", fallback)))
+            long_term_entries.append(f"\\item {action_text} ({owner_text})")
+
+    if not long_term_entries:
+        return f"\\item {latex_escape(fallback)}"
+    return "\n".join(long_term_entries)
+
+
+def _to_references_items_tex(refs: list[str]) -> str:
+    return "\n".join(f"\\item {latex_escape(ref)}" for ref in refs)
+
+
+def render_incident_vars_tex(raw_data: dict) -> str:
+    language = str(raw_data.get("language", "pt"))
+    defaults = LANGUAGE_PACKS[language]["defaults"]
+
+    immediate_actions = _normalize_text_list(raw_data.get("immediate_actions", []), defaults["not_available"])
+    post_incident_actions = _normalize_text_list(raw_data.get("post_incident_actions", []), defaults["not_available"])
+    affected_systems = _normalize_text_list(raw_data.get("affected_systems", []), defaults["not_available"])
+    references = _normalize_text_list(raw_data.get("references", []), defaults["not_available"])
+    timeline_events = raw_data.get("timeline_events", []) if isinstance(raw_data.get("timeline_events"), list) else []
+    action_plan = raw_data.get("action_plan", []) if isinstance(raw_data.get("action_plan"), list) else []
+
+    takeaway = LANGUAGE_PACKS[language]["labels"]["takeaway_sentence"].format(
+        duration=str(raw_data.get("incident_duration", defaults["not_available"])),
+        severity=str(raw_data.get("severity", defaults["not_available"])),
+    )
+
+    lines = [
+        "% Incident variable file (editable)",
+        "% This file is consumed by both report and slides.",
+        "\\newcommand{\\IncidentTitle}{" + latex_escape(str(raw_data.get("incident_title", ""))) + "}",
+        "\\newcommand{\\IncidentDate}{" + latex_escape(str(raw_data.get("incident_date", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentType}{" + latex_escape(str(raw_data.get("incident_type", defaults["not_available"]))) + "}",
+        "\\newcommand{\\Severity}{" + latex_escape(str(raw_data.get("severity", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentOrigin}{" + latex_escape(str(raw_data.get("incident_origin", defaults["not_available"]))) + "}",
+        "\\newcommand{\\AffectedUsers}{" + latex_escape(str(raw_data.get("affected_users", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentDuration}{" + latex_escape(str(raw_data.get("incident_duration", defaults["not_available"]))) + "}",
+        "\\newcommand{\\GeographicDistribution}{" + latex_escape(str(raw_data.get("geographic_distribution", defaults["not_available"]))) + "}",
+        "\\newcommand{\\EconomicImpact}{" + latex_escape(str(raw_data.get("economic_impact", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentSummary}{" + _to_paragraph_tex(str(raw_data.get("incident_summary", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentSummaryShort}{" + latex_escape(str(raw_data.get("incident_summary_short", defaults["not_available"]))) + "}",
+        "\\newcommand{\\IncidentEffects}{" + latex_escape(str(raw_data.get("incident_effects", defaults["not_available"]))) + "}",
+        "\\newcommand{\\RootCause}{" + latex_escape(str(raw_data.get("root_cause", defaults["not_available"]))) + "}",
+        "\\newcommand{\\AffectedSystems}{" + _to_paragraph_tex(str(raw_data.get("affected_systems", defaults["not_available"]))) + "}",
+        "\\newcommand{\\DetectionDescription}{" + _to_paragraph_tex(str(raw_data.get("detection_description", defaults["not_available"]))) + "}",
+        "\\newcommand{\\Vulnerabilities}{" + _to_paragraph_tex(str(raw_data.get("vulnerabilities", defaults["not_available"]))) + "}",
+        "\\newcommand{\\AttackAnalysis}{" + _to_paragraph_tex(str(raw_data.get("attack_analysis", defaults["not_available"]))) + "}",
+        "\\newcommand{\\ConclusionText}{" + _to_paragraph_tex(str(raw_data.get("conclusion", defaults["not_available"]))) + "}",
+        "\\newcommand{\\LessonsLearnedText}{" + _to_paragraph_tex(str(raw_data.get("lessons_learned", defaults["not_available"]))) + "}",
+        "\\newcommand{\\AnnexesText}{" + _to_paragraph_tex(str(raw_data.get("annexes", defaults["not_available"]))) + "}",
+        "\\newcommand{\\ExecutiveTakeaway}{" + latex_escape(takeaway) + "}",
+        "",
+        "\\newcommand{\\AffectedSystemsItems}{%",
+        _to_items_tex(affected_systems),
+        "}",
+        "",
+        "\\newcommand{\\TimelineRows}{%",
+        _to_timeline_rows_tex(timeline_events, defaults["not_available"]),
+        "}",
+        "",
+        "\\newcommand{\\TimelineItems}{%",
+        _to_timeline_items_tex(timeline_events, defaults["not_available"]),
+        "}",
+        "",
+        "\\newcommand{\\ImmediateActionsItems}{%",
+        _to_items_tex(immediate_actions),
+        "}",
+        "",
+        "\\newcommand{\\PostIncidentActionsItems}{%",
+        _to_items_tex(post_incident_actions),
+        "}",
+        "",
+        "\\newcommand{\\LongTermActionsItems}{%",
+        _to_long_term_actions_items_tex(action_plan, defaults["not_available"]),
+        "}",
+        "",
+        "\\newcommand{\\ActionPlanRows}{%",
+        _to_action_plan_rows_tex(action_plan, defaults["not_available"]),
+        "}",
+        "",
+        "\\newcommand{\\ReferencesItems}{%",
+        _to_references_items_tex(references),
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _ensure_inputs_template(language: str) -> None:
+    os.makedirs(INPUTS_DIR, exist_ok=True)
+    template_path = os.path.join(INPUTS_DIR, "incident_template.tex")
+    if os.path.exists(template_path):
+        return
+    with open(template_path, "w", encoding="utf-8") as file_handle:
+        file_handle.write(render_incident_vars_tex(_default_input_payload(language)))
+
+
+def save_input_payload(raw_data: dict) -> str:
+    os.makedirs(INPUTS_DIR, exist_ok=True)
+    language = raw_data.get("language", "pt")
+    _ensure_inputs_template(language)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    slug = _sanitize_slug(str(raw_data.get("incident_title", "incident")))
+    output_path = os.path.join(INPUTS_DIR, f"incident_{slug}_{ts}.tex")
+    with open(output_path, "w", encoding="utf-8") as file_handle:
+        file_handle.write(render_incident_vars_tex(raw_data))
+    return output_path
+
+
+def _extract_macro_value(tex_content: str, macro_name: str) -> str:
+    pattern = rf"\\newcommand\{{\\{macro_name}\}}\{{(.*?)\}}"
+    match = re.search(pattern, tex_content, flags=re.DOTALL)
+    return match.group(1).strip() if match else ""
+
+
+def load_input_payload(file_path: str, fallback_language: str) -> tuple[dict, str | None]:
+    path = file_path if os.path.isabs(file_path) else os.path.join(BASE_DIR, file_path)
+    extension = os.path.splitext(path)[1].lower()
+
+    if extension == ".json":
+        with open(path, "r", encoding="utf-8") as file_handle:
+            loaded = json.load(file_handle)
+        language = str(loaded.get("language", fallback_language))
+        payload = _default_input_payload(language)
+        payload.update(loaded)
+        payload["language"] = language
+        return payload, None
+
+    if extension == ".tex":
+        with open(path, "r", encoding="utf-8") as file_handle:
+            content = file_handle.read()
+        payload = _default_input_payload(fallback_language)
+        payload["incident_title"] = _extract_macro_value(content, "IncidentTitle") or "incident"
+        payload["incident_type"] = _extract_macro_value(content, "IncidentType") or payload["incident_type"]
+        payload["severity"] = _extract_macro_value(content, "Severity") or payload["severity"]
+        payload["incident_duration"] = _extract_macro_value(content, "IncidentDuration") or payload["incident_duration"]
+        return payload, path
+
+    raise ValueError("--input-file must be .json or .tex")
+
+
+def collect_incident_data(language: str) -> dict:
+    pack = LANGUAGE_PACKS[language]
+    prompts = pack["prompts"]
+    messages = pack["messages"]
+    defaults = pack["defaults"]
+    today = datetime.now().strftime("%d/%m/%Y")
+
+    print("\n" + "=" * 62)
+    print(f"   {messages['banner_title']}")
+    print("=" * 62)
+    print(f"\n{messages['banner_subtitle']}\n")
+
+    print(f"--- {messages['general_section']} ---")
+    incident_title = _prompt(prompts["incident_title"], messages["required"])
+    incident_date = _prompt(prompts["incident_date"], messages["required"], today)
+    incident_type = _prompt(prompts["incident_type"], messages["required"])
+    severity = _prompt(prompts["severity"], messages["required"], defaults["severity"])
+    incident_origin = _prompt(prompts["origin"], messages["required"], defaults["origin"])
+    affected_users = _prompt(prompts["affected_users"], messages["required"])
+    incident_duration = _prompt(prompts["incident_duration"], messages["required"])
+    geographic_distribution = _prompt(prompts["geographic_distribution"], messages["required"])
+    economic_impact = _prompt(prompts["economic_impact"], messages["required"])
+
+    print(f"\n--- {messages['analysis_section']} ---")
+    incident_summary = _prompt_multiline(prompts["incident_summary"], messages["multiline_hint"], defaults["not_available"])
+    incident_summary_short = _prompt(prompts["incident_summary_short"], messages["required"])
+    incident_effects = _prompt(prompts["incident_effects"], messages["required"])
+    root_cause = _prompt(prompts["root_cause"], messages["required"])
+    affected_systems = _prompt_multiline(prompts["affected_systems"], messages["multiline_hint"], defaults["not_available"])
+    detection_description = _prompt_multiline(prompts["detection_description"], messages["multiline_hint"], defaults["not_available"])
+    vulnerabilities = _prompt_multiline(prompts["vulnerabilities"], messages["multiline_hint"], defaults["not_available"])
+    attack_analysis = _prompt_multiline(prompts["attack_analysis"], messages["multiline_hint"], defaults["not_available"])
+    timeline_events = _prompt_timeline(pack)
+
+    print(f"\n--- {messages['response_section']} ---")
+    immediate_actions_raw = _prompt_list(prompts["immediate_actions"], messages["list_hint"])
+    immediate_actions = immediate_actions_raw if immediate_actions_raw else [defaults["not_available"]]
+    post_incident_actions_raw = _prompt_list(prompts["post_incident_actions"], messages["list_hint"])
+    post_incident_actions = post_incident_actions_raw if post_incident_actions_raw else [defaults["not_available"]]
+    action_plan = _prompt_action_plan(pack)
+
+    print(f"\n--- {messages['conclusion_section']} ---")
+    conclusion = _prompt_multiline(prompts["conclusion"], messages["multiline_hint"], defaults["not_available"])
+    lessons_learned = _prompt_multiline(prompts["lessons_learned"], messages["multiline_hint"], defaults["not_available"])
+
+    print(f"\n--- {messages['references_section']} ---")
+    references_raw = _prompt_list(prompts["references"], messages["list_hint"])
+    references = references_raw if references_raw else [defaults["not_available"]]
+    annexes = _prompt(prompts["annexes"], messages["required"], defaults["not_available"])
+
+    raw = {
+        "language": language,
+        "incident_title": incident_title,
+        "incident_date": incident_date,
+        "incident_type": incident_type,
+        "severity": severity,
+        "incident_origin": incident_origin,
+        "affected_users": affected_users,
+        "incident_duration": incident_duration,
+        "geographic_distribution": geographic_distribution,
+        "economic_impact": economic_impact,
+        "incident_summary": incident_summary,
+        "incident_summary_short": incident_summary_short,
+        "incident_effects": incident_effects,
+        "root_cause": root_cause,
+        "affected_systems": affected_systems,
+        "detection_description": detection_description,
+        "vulnerabilities": vulnerabilities,
+        "attack_analysis": attack_analysis,
+        "timeline_events": timeline_events,
+        "immediate_actions": immediate_actions,
+        "post_incident_actions": post_incident_actions,
+        "action_plan": action_plan,
+        "conclusion": conclusion,
+        "lessons_learned": lessons_learned,
+        "references": references,
+        "annexes": annexes,
+    }
+    return raw
+
+
+def _demo_data_pt() -> dict:
+    return {
+        "language": "pt",
+        "incident_title": "Ataque de Phishing Direcionado Q1 2026",
+        "incident_date": "15/03/2026",
+        "incident_type": "Phishing / Credential Harvesting",
+        "severity": "Alta",
+        "incident_origin": "Externa",
+        "affected_users": "23 colaboradores impactados; 3 contas comprometidas",
+        "incident_duration": "6 horas e 47 minutos",
+        "geographic_distribution": "Portugal e Brasil",
+        "economic_impact": "Moderado; cerca de EUR 15.000 em perda de produtividade",
+        "incident_summary": (
+            "A 15 de marco de 2026, a equipa SOC detetou uma campanha de phishing direcionada contra colaboradores da organizacao.\n"
+            "Os atacantes distribuiram emails fraudulentos com ligacoes para um portal de autenticacao falso que imitava o sistema SSO interno.\n"
+            "Foram identificados 23 utilizadores expostos e 3 deles introduziram credenciais no portal malicioso."
+        ),
+        "incident_summary_short": "Campanha de phishing comprometeu 3 contas apos exposicao de 23 colaboradores.",
+        "incident_effects": "Compromisso de 3 contas corporativas e necessidade de reset global de sessoes.",
+        "root_cause": "MFA nao obrigatorio e deteccao insuficiente de dominios recem-registados no email gateway.",
+        "affected_systems": (
+            "Portal SSO interno\n"
+            "Microsoft Exchange Online\n"
+            "ServiceNow\n"
+            "3 endpoints Windows 11"
+        ),
+        "detection_description": (
+            "A atividade suspeita foi detetada pelo sistema de seguranca de email as 09h14.\n"
+            "Em paralelo, varios utilizadores reportaram mensagens suspeitas ao helpdesk entre as 09h20 e as 09h45.\n"
+            "O dominio usado pelo atacante foi bloqueado logo apos a confirmacao do incidente."
+        ),
+        "vulnerabilities": (
+            "MFA nao obrigatorio para toda a organizacao\n"
+            "Politicas de filtragem insuficientes para dominios novos\n"
+            "Formacao de sensibilizacao desatualizada"
+        ),
+        "attack_analysis": (
+            "Tecnicas observadas incluem spearphishing com ligacao maliciosa e uso de credenciais validas.\n"
+            "Nao foi confirmada exfiltracao de dados, mas houve acesso nao autorizado a recursos internos."
+        ),
+        "timeline_events": [
+            {"time": "09h14", "description": "Alerta do gateway de email e quarentena inicial"},
+            {"time": "09h30", "description": "Confirmacao do incidente pela equipa SOC"},
+            {"time": "09h45", "description": "Bloqueio do dominio malicioso e reset de passwords"},
+            {"time": "11h00", "description": "Isolamento dos endpoints afetados para analise"},
+            {"time": "16h01", "description": "Incidente declarado contido"},
+        ],
+        "immediate_actions": [
+            "Bloqueio do dominio malicioso em email, firewall e DNS",
+            "Reset forcado de passwords e revogacao de sessoes",
+            "Comunicacao interna de alerta para todos os colaboradores",
+        ],
+        "post_incident_actions": [
+            "Implementacao de MFA obrigatorio",
+            "Reforco das politicas de email security",
+            "Nova acao de sensibilizacao para phishing",
+        ],
+        "action_plan": [
+            {"time_range": "0-24h", "action": "Reset global de credenciais e revogacao de sessoes", "owner": "SOC"},
+            {"time_range": "2-7 dias", "action": "Aplicar regras anti-phishing reforcadas no gateway", "owner": "Infraestrutura"},
+            {"time_range": "8-30 dias", "action": "Concluir rollout de MFA obrigatorio", "owner": "IAM"},
+        ],
+        "conclusion": (
+            "O incidente foi contido no mesmo dia com impacto operacional controlado.\n"
+            "A resposta foi eficaz, mas revelou lacunas de controlo preventivo que exigem correcao imediata."
+        ),
+        "lessons_learned": (
+            "MFA deve ser obrigatorio para todos os utilizadores\n"
+            "A deteccao de dominios recem-criados deve ser mais agressiva\n"
+            "A comunicacao interna acelerou a resposta e deve ser mantida como boa pratica"
+        ),
+        "references": [
+            "MITRE ATT&CK Framework https://attack.mitre.org",
+            "Ticket INC-2026-0892 em ServiceNow",
+            "Relatorio forense interno FOR-2026-0031",
+        ],
+        "annexes": "Logs do gateway de email, IOC list e relatorio forense disponiveis no ticket do incidente.",
+    }
+
+
+def _demo_data_en() -> dict:
+    return {
+        "language": "en",
+        "incident_title": "Targeted Phishing Attack Q1 2026",
+        "incident_date": "15/03/2026",
+        "incident_type": "Phishing / Credential Harvesting",
+        "severity": "High",
+        "incident_origin": "External",
+        "affected_users": "23 employees impacted; 3 accounts compromised",
+        "incident_duration": "6 hours and 47 minutes",
+        "geographic_distribution": "Portugal and Brazil",
+        "economic_impact": "Moderate; about EUR 15,000 in lost productivity",
+        "incident_summary": (
+            "On 15 March 2026, the SOC team detected a targeted phishing campaign against company employees.\n"
+            "Attackers distributed fraudulent emails containing links to a fake authentication portal impersonating the internal SSO platform.\n"
+            "A total of 23 exposed users were identified and 3 of them entered credentials into the malicious portal."
+        ),
+        "incident_summary_short": "Phishing campaign compromised 3 accounts after exposing 23 employees.",
+        "incident_effects": "Three corporate accounts were compromised and active sessions had to be globally reset.",
+        "root_cause": "MFA was not mandatory and newly registered malicious domains were not adequately filtered at the email gateway.",
+        "affected_systems": (
+            "Internal SSO portal\n"
+            "Microsoft Exchange Online\n"
+            "ServiceNow\n"
+            "3 Windows 11 endpoints"
+        ),
+        "detection_description": (
+            "Suspicious activity was detected by the secure email gateway at 09:14.\n"
+            "At the same time, multiple users reported suspicious messages to the helpdesk between 09:20 and 09:45.\n"
+            "The attacker domain was blocked shortly after the incident was confirmed."
+        ),
+        "vulnerabilities": (
+            "MFA not enforced across the organisation\n"
+            "Insufficient filtering rules for newly registered domains\n"
+            "Outdated phishing awareness training"
+        ),
+        "attack_analysis": (
+            "Observed techniques include spearphishing with a malicious link and abuse of valid credentials.\n"
+            "No confirmed data exfiltration was found, but unauthorised access to internal resources occurred."
+        ),
+        "timeline_events": [
+            {"time": "09:14", "description": "Email gateway alert raised and malicious messages quarantined"},
+            {"time": "09:30", "description": "Incident confirmed by SOC"},
+            {"time": "09:45", "description": "Malicious domain blocked and password resets started"},
+            {"time": "11:00", "description": "Affected endpoints isolated for analysis"},
+            {"time": "16:01", "description": "Incident declared contained"},
+        ],
+        "immediate_actions": [
+            "Blocked the malicious domain across email, firewall and DNS controls",
+            "Forced password reset and session revocation",
+            "Issued an internal alert to all employees",
+        ],
+        "post_incident_actions": [
+            "Mandatory MFA rollout",
+            "Email security rule updates",
+            "New phishing awareness campaign",
+        ],
+        "action_plan": [
+            {"time_range": "0-24h", "action": "Complete account containment and forced credential reset", "owner": "SOC"},
+            {"time_range": "Days 2-7", "action": "Harden email filtering and domain reputation controls", "owner": "Infrastructure"},
+            {"time_range": "Days 8-30", "action": "Finalize mandatory MFA rollout for all users", "owner": "IAM"},
+        ],
+        "conclusion": (
+            "The incident was contained on the same day with controlled operational impact.\n"
+            "The response was effective, but it exposed preventive control gaps that require immediate remediation."
+        ),
+        "lessons_learned": (
+            "MFA must be enforced for all users\n"
+            "Newly registered domains should be treated more aggressively by detection controls\n"
+            "Fast internal communication materially improved response time"
+        ),
+        "references": [
+            "MITRE ATT&CK Framework https://attack.mitre.org",
+            "ServiceNow ticket INC-2026-0892",
+            "Internal forensic report FOR-2026-0031",
+        ],
+        "annexes": "Email gateway logs, IOC list and forensic report are available in the incident ticket.",
+    }
+
+
+def demo_data(language: str) -> dict:
+    raw = _demo_data_en() if language == "en" else _demo_data_pt()
+    return raw
+
+
+def _process_data(data: dict) -> dict:
+    language = data["language"]
+    pack = LANGUAGE_PACKS[language]
+    labels = pack["labels"]
+    branding_config = load_branding_config()
+    processed = {}
+
+    defaults = pack["defaults"]
+    for key, value in data.items():
+        if key == "timeline_events":
+            processed[key] = [
+                {
+                    "time": latex_escape(event["time"]),
+                    "description": latex_escape(event["description"]),
+                }
+                for event in value
+            ]
+        elif key in {"immediate_actions", "post_incident_actions"}:
+            processed[key] = _normalize_text_list(value, defaults["not_available"])
+            processed[f"{key}_escaped"] = [latex_escape(item) for item in processed[key]]
+        elif key == "action_plan":
+            plan_rows = []
+            for item in value if isinstance(value, list) else []:
+                if not isinstance(item, dict):
+                    continue
+                time_range = str(item.get("time_range", "")).strip()
+                action = str(item.get("action", "")).strip()
+                owner = str(item.get("owner", "")).strip()
+                if not time_range and not action and not owner:
+                    continue
+                plan_rows.append(
+                    {
+                        "time_range": latex_escape(time_range or defaults["not_available"]),
+                        "action": latex_escape(action or defaults["not_available"]),
+                        "owner": latex_escape(owner or defaults["not_available"]),
+                    }
+                )
+            processed["action_plan"] = plan_rows
+        elif key == "references":
+            processed[key] = [latex_escape(item) for item in value]
+        elif key in _PARAGRAPH_FIELDS:
+            if isinstance(value, list):
+                processed[key] = latex_paragraph("\n".join(str(v) for v in value))
+            else:
+                processed[key] = latex_paragraph(str(value))
+        elif key in _INLINE_FIELDS:
+            processed[key] = latex_escape(value)
+        else:
+            processed[key] = value
+
+    processed["labels"] = {key: latex_escape(value) for key, value in labels.items()}
+    processed["brand"] = branding_config["brand"].copy()
+    processed["company"] = {
+        "name": latex_escape(_localized_config_value(branding_config["company"].get("name", ""), language)),
+        "department": latex_escape(_localized_config_value(branding_config["company"].get("department", ""), language)),
+        "security_team": latex_escape(_localized_config_value(branding_config["company"].get("security_team", ""), language)),
+        "contact_email": latex_escape(str(branding_config["company"].get("contact_email", ""))),
+    }
+    processed["branding_logo_source"] = str(branding_config["company"].get("logo_source", "")).strip()
+    processed["babel_language"] = pack["babel_language"]
+    processed["generation_date"] = datetime.now().strftime("%d/%m/%Y")
+    processed["executive_takeaway"] = latex_escape(
+        labels["takeaway_sentence"].format(
+            duration=data["incident_duration"],
+            severity=data["severity"],
+        )
+    )
+    return processed
+
+
+def _build_jinja_env() -> jinja2.Environment:
+    return jinja2.Environment(
+        variable_start_string="<<<",
+        variable_end_string=">>>",
+        block_start_string="<@",
+        block_end_string="@>",
+        comment_start_string="<#",
+        comment_end_string="#>",
+        trim_blocks=True,
+        lstrip_blocks=True,
+        autoescape=False,
+        keep_trailing_newline=True,
+        loader=jinja2.FileSystemLoader(TEMPLATES_DIR),
+    )
+
+
+def _render(env: jinja2.Environment, template_name: str, data: dict) -> str:
+    return env.get_template(template_name).render(**data)
+
+
+def _compile_latex(tex_path: str, out_dir: str, language: str) -> bool:
+    messages = LANGUAGE_PACKS[language]["messages"]
+    if not shutil.which("pdflatex"):
+        print(f"  {messages['pdflatex_missing']}")
+        return False
+
+    for run_num in range(1, 3):
+        result = subprocess.run(
+            [
+                "pdflatex",
+                "-interaction=nonstopmode",
+                "-halt-on-error",
+                "-output-directory",
+                out_dir,
+                tex_path,
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode != 0:
+            print(f"  {messages['pdflatex_failed']} ({run_num}/2).")
+            error_lines = [
+                line for line in result.stdout.splitlines()
+                if line.startswith("!") or "Error" in line or "error" in line
+            ]
+            for line in error_lines[:10]:
+                print(f"    {line}")
+            return False
+
+    return True
+
+
+def _cleanup_latex_aux_for_tex(tex_path: str, out_dir: str) -> None:
+    base_name = os.path.splitext(os.path.basename(tex_path))[0]
+    for ext in (".aux", ".log", ".out", ".toc", ".nav", ".snm", ".fls", ".fdb_latexmk"):
+        candidate = os.path.join(out_dir, f"{base_name}{ext}")
+        if os.path.exists(candidate):
+            os.remove(candidate)
+
+
+def _prepare_brand_assets(data: dict, run_folder: str) -> str:
+    """Copy configured branding assets into the run folder and return TeX logo path."""
+    logo_source = str(data.get("branding_logo_source", "")).strip()
+    if not logo_source:
+        return ""
+
+    logo_source_path = logo_source
+    if not os.path.isabs(logo_source_path):
+        logo_source_path = os.path.join(BASE_DIR, logo_source_path)
+
+    if not os.path.exists(logo_source_path):
+        return ""
+
+    assets_dir = os.path.join(run_folder, "assets")
+    os.makedirs(assets_dir, exist_ok=True)
+    extension = os.path.splitext(logo_source_path)[1] or ".png"
+    logo_target_path = os.path.join(assets_dir, f"logo{extension}")
+    shutil.copy2(logo_source_path, logo_target_path)
+
+    # TeX compiles from raw/, so logo path must be relative to that directory.
+    return os.path.join("..", "assets", os.path.basename(logo_target_path)).replace("\\", "/")
+
+
+def _write_makefile(run_folder: str, report_name: str, slides_name: str) -> None:
+    """Generate a Makefile inside the run folder for recompiling the documents."""
+    content = (
+        "# Incident Response Materials\n"
+        "# Auto-generated by incident-reporter\n"
+        "#\n"
+        "# Usage:\n"
+        "#   make        — compile both documents\n"
+        "#   make report — compile only the report\n"
+        "#   make slides — compile only the presentation\n"
+        "#   make clean  — remove auxiliary files from raw/\n"
+        "\n"
+        "PDFLATEX := pdflatex\n"
+        "FLAGS    := -interaction=nonstopmode -halt-on-error\n"
+        "RAWDIR   := raw\n"
+        "\n"
+        "VARS_TEX  := raw/incident_vars.tex\n"
+        f"REPORT_TEX := raw/{report_name}.tex\n"
+        f"SLIDES_TEX := raw/{slides_name}.tex\n"
+        "\n"
+        f"REPORT_PDF := {report_name}.pdf\n"
+        f"SLIDES_PDF := {slides_name}.pdf\n"
+        "\n"
+        ".PHONY: all report slides clean\n"
+        "\n"
+        "all: report slides\n"
+        "\n"
+        "report: $(REPORT_PDF)\n"
+        "\n"
+        "slides: $(SLIDES_PDF)\n"
+        "\n"
+        "$(REPORT_PDF): $(REPORT_TEX) $(VARS_TEX)\n"
+        "\t$(PDFLATEX) $(FLAGS) -output-directory $(RAWDIR) $<\n"
+        "\t$(PDFLATEX) $(FLAGS) -output-directory $(RAWDIR) $<\n"
+        "\tcp $(RAWDIR)/$(notdir $@) $@\n"
+        "\trm -f $(RAWDIR)/$(notdir $@)\n"
+        "\trm -f $(RAWDIR)/$(basename $(notdir $<)).aux $(RAWDIR)/$(basename $(notdir $<)).log \\\n"
+        "\t      $(RAWDIR)/$(basename $(notdir $<)).out $(RAWDIR)/$(basename $(notdir $<)).toc \\\n"
+        "\t      $(RAWDIR)/$(basename $(notdir $<)).fls $(RAWDIR)/$(basename $(notdir $<)).fdb_latexmk\n"
+        "\n"
+        "$(SLIDES_PDF): $(SLIDES_TEX) $(VARS_TEX)\n"
+        "\t$(PDFLATEX) $(FLAGS) -output-directory $(RAWDIR) $<\n"
+        "\t$(PDFLATEX) $(FLAGS) -output-directory $(RAWDIR) $<\n"
+        "\tcp $(RAWDIR)/$(notdir $@) $@\n"
+        "\trm -f $(RAWDIR)/$(notdir $@)\n"
+        "\trm -f $(RAWDIR)/$(basename $(notdir $<)).aux $(RAWDIR)/$(basename $(notdir $<)).log \\\n"
+        "\t      $(RAWDIR)/$(basename $(notdir $<)).out $(RAWDIR)/$(basename $(notdir $<)).toc \\\n"
+        "\t      $(RAWDIR)/$(basename $(notdir $<)).nav $(RAWDIR)/$(basename $(notdir $<)).snm \\\n"
+        "\t      $(RAWDIR)/$(basename $(notdir $<)).fls $(RAWDIR)/$(basename $(notdir $<)).fdb_latexmk\n"
+        "\n"
+        "clean:\n"
+        "\trm -f $(RAWDIR)/*.aux $(RAWDIR)/*.log $(RAWDIR)/*.out \\\n"
+        "\t      $(RAWDIR)/*.toc $(RAWDIR)/*.nav $(RAWDIR)/*.snm \\\n"
+        "\t      $(RAWDIR)/*.fls $(RAWDIR)/*.fdb_latexmk $(RAWDIR)/*.pdf\n"
+    )
+    with open(os.path.join(run_folder, "Makefile"), "w", encoding="utf-8") as fh:
+        fh.write(content)
+
+
+def generate_reports(data: dict, raw_data: dict, source_vars_tex_path: str | None = None) -> None:
+    language = data["language"]
+    messages = LANGUAGE_PACKS[language]["messages"]
+
+    safe = _sanitize_slug(data["incident_title"])
+
+    run_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_folder = os.path.join(OUTPUT_DIR, f"{safe}_{run_ts}")
+    raw_dir = os.path.join(run_folder, "raw")
+    os.makedirs(raw_dir, exist_ok=True)
+
+    vars_tex_path = os.path.join(raw_dir, "incident_vars.tex")
+    if source_vars_tex_path:
+        shutil.copy2(source_vars_tex_path, vars_tex_path)
+    else:
+        with open(vars_tex_path, "w", encoding="utf-8") as file_handle:
+            file_handle.write(render_incident_vars_tex(raw_data))
+
+    render_data = dict(data)
+    render_data["company"] = dict(data["company"])
+    render_data["company"]["logo_tex_path"] = _prepare_brand_assets(data, run_folder)
+
+    env = _build_jinja_env()
+    report_name = f"report_{safe}"
+    slides_name = f"slides_{safe}"
+    generated = []
+    generated.append(vars_tex_path)
+
+    print(f"\n{messages['generating_report']}")
+    report_tex_src = _render(env, "report_template.tex", render_data)
+    report_tex_path = os.path.join(raw_dir, f"{report_name}.tex")
+    with open(report_tex_path, "w", encoding="utf-8") as file_handle:
+        file_handle.write(report_tex_src)
+    print(f"{messages['generated_tex']} {report_tex_path}")
+    generated.append(report_tex_path)
+
+    if _compile_latex(report_tex_path, raw_dir, language):
+        report_pdf = os.path.join(run_folder, f"{report_name}.pdf")
+        raw_report_pdf = os.path.join(raw_dir, f"{report_name}.pdf")
+        shutil.copy2(raw_report_pdf, report_pdf)
+        if os.path.exists(raw_report_pdf):
+            os.remove(raw_report_pdf)
+        _cleanup_latex_aux_for_tex(report_tex_path, raw_dir)
+        print(f"{messages['generated_pdf']} {report_pdf}")
+        generated.append(report_pdf)
+
+    print(f"\n{messages['generating_slides']}")
+    slides_tex_src = _render(env, "slides_template.tex", render_data)
+    slides_tex_path = os.path.join(raw_dir, f"{slides_name}.tex")
+    with open(slides_tex_path, "w", encoding="utf-8") as file_handle:
+        file_handle.write(slides_tex_src)
+    print(f"{messages['generated_tex']} {slides_tex_path}")
+    generated.append(slides_tex_path)
+
+    if _compile_latex(slides_tex_path, raw_dir, language):
+        slides_pdf = os.path.join(run_folder, f"{slides_name}.pdf")
+        raw_slides_pdf = os.path.join(raw_dir, f"{slides_name}.pdf")
+        shutil.copy2(raw_slides_pdf, slides_pdf)
+        if os.path.exists(raw_slides_pdf):
+            os.remove(raw_slides_pdf)
+        _cleanup_latex_aux_for_tex(slides_tex_path, raw_dir)
+        print(f"{messages['generated_pdf']} {slides_pdf}")
+        generated.append(slides_pdf)
+
+    _write_makefile(run_folder, report_name, slides_name)
+
+    print("\n" + "=" * 62)
+    print(messages["generated_files"])
+    for path in generated:
+        print(f"  {path}")
+    print(f"  {os.path.join(run_folder, 'Makefile')}")
+    print("=" * 62)
+
+
+def main() -> None:
+    args = parse_args()
+    requested_language = args.lang or "pt"
+    source_vars_tex_path = None
+
+    try:
+        if args.demo and args.input_file:
+            raise ValueError("Use either --demo or --input-file, not both.")
+
+        if args.input_file:
+            raw_data, source_vars_tex_path = load_input_payload(args.input_file, requested_language)
+            if args.lang:
+                raw_data["language"] = args.lang
+        elif args.demo:
+            raw_data = demo_data(requested_language)
+            if not args.no_save_input:
+                input_path = save_input_payload(raw_data)
+                print(f"[INFO] Input variables saved to: {input_path}")
+        else:
+            raw_data = collect_incident_data(requested_language)
+            if not args.no_save_input:
+                input_path = save_input_payload(raw_data)
+                print(f"[INFO] Input variables saved to: {input_path}")
+
+        language = raw_data.get("language", requested_language)
+        messages = LANGUAGE_PACKS[language]["messages"]
+
+        if args.demo:
+            print(f"\n{messages['using_demo']}")
+
+        data = _process_data(raw_data)
+
+        generate_reports(data, raw_data, source_vars_tex_path)
+        print(f"\n{messages['success']}\n")
+    except KeyboardInterrupt:
+        print(f"\n\n{messages['cancelled']}")
+        sys.exit(0)
+    except jinja2.TemplateNotFound as exc:
+        print(f"\n{messages['template_not_found']}: {exc}")
+        print(f"  {TEMPLATES_DIR}")
+        sys.exit(1)
+    except Exception as exc:  # noqa: BLE001
+        print(f"\n[ERROR] {exc}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -13,19 +13,16 @@ venv/
 activate
 
 # Generated outputs
-outputs/
+outputs/*
+!outputs/.gitkeep
 *.html
 
 # Incident input data (sensitive)
-inputs/
 *.zip
 
 # Text files with incident data (but not requirements)
 incident*.txt
 !requirements.txt
-
-# Compiled binaries
-generate_report
 
 # OS
 .DS_Store

@@ -1,0 +1,222 @@
+% Pass xcolor options before Beamer loads it internally
+\PassOptionsToPackage{dvipsnames,table}{xcolor}
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[<<< babel_language >>>]{babel}
+\usepackage[default,scale=0.96]{opensans}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+
+\definecolor{brandPrimary}{HTML}{<<< brand.primary >>>}
+\definecolor{brandSuccess}{HTML}{<<< brand.success >>>}
+\definecolor{brandAlert}{HTML}{<<< brand.alert >>>}
+\definecolor{brandNeutral}{HTML}{<<< brand.neutral >>>}
+\definecolor{brandSurface}{HTML}{<<< brand.surface >>>}
+\definecolor{brandSoft}{HTML}{<<< brand.soft >>>}
+\definecolor{brandDark}{HTML}{<<< brand.dark >>>}
+\input{incident_vars.tex}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{M}[1]{>{\centering\arraybackslash}m{#1}}
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamercolor{normal text}{fg=brandDark,bg=white}
+\setbeamercolor{structure}{fg=brandPrimary}
+\setbeamercolor{title}{fg=white,bg=brandPrimary}
+\setbeamercolor{frametitle}{fg=white,bg=brandPrimary}
+\setbeamercolor{block title}{fg=white,bg=brandPrimary}
+\setbeamercolor{block body}{fg=brandDark,bg=brandSurface}
+\setbeamercolor{alerted text}{fg=brandAlert}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{brandPrimary}\scriptsize$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{brandNeutral}\scriptsize$\blacktriangleright$}
+\setbeamertemplate{frametitle}{%
+  \vspace*{-0.15cm}
+  \begin{beamercolorbox}[wd=\paperwidth,ht=3.1ex,dp=1.15ex,leftskip=0.35cm]{frametitle}
+    \insertframetitle
+  \end{beamercolorbox}
+}
+\setbeamertemplate{background canvas}{
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[white] (current page.south west) rectangle (current page.north east);
+  \end{tikzpicture}
+}
+\setbeamertemplate{footline}{%
+  \leavevmode%
+  \hbox{%
+    \begin{beamercolorbox}[wd=.72\paperwidth,ht=2.8ex,dp=1.15ex,leftskip=.35cm]{normal text}%
+      \scriptsize\textbf{<<< labels.confidential >>>}\hspace{0.9em} \textcolor{brandNeutral}{<<< company.department >>>}
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.28\paperwidth,ht=2.8ex,dp=1.15ex,rightskip=.35cm,right]{normal text}%
+      \scriptsize\textcolor{brandNeutral}{\insertframenumber{} / \inserttotalframenumber}
+    \end{beamercolorbox}%
+  }%
+}
+
+\title[<<< labels.short_title >>>]{<<< labels.slides_title >>>}
+\subtitle{\IncidentTitle}
+\author[<<< company.security_team >>>]{<<< company.security_team >>>}
+\institute[<<< company.department >>>]{<<< company.department >>>}
+\date{\IncidentDate}
+
+\begin{document}
+
+% ── Cover ──────────────────────────────────────────────────────────────
+\begin{frame}[plain]
+  <@ if company.logo_tex_path @>
+  \begin{flushright}
+    \includegraphics[height=1.15cm]{<<< company.logo_tex_path >>>}
+  \end{flushright}
+  <@ endif @>
+
+  \vspace{0.3cm}
+  \begin{beamercolorbox}[wd=\linewidth,sep=1.0em,rounded=true]{block title}
+    {\Large\bfseries <<< labels.slides_title >>>}
+  \end{beamercolorbox}
+
+  \vspace{0.45cm}
+  {\Large\bfseries \IncidentTitle\par}
+  \vspace{0.4cm}
+  \textcolor{brandNeutral}{<<< labels.incident_type >>>}: \textbf{\IncidentType} \hfill
+  \textcolor{brandNeutral}{<<< labels.incident_date >>>}: \textbf{\IncidentDate}\\
+  \textcolor{brandNeutral}{<<< labels.severity >>>}: \textbf{\textcolor{brandAlert}{\Severity}}
+
+  \vfill
+  {\footnotesize\textcolor{brandAlert}{\textbf{<<< labels.confidential >>>}}}
+\end{frame}
+
+% ── Executive Summary ──────────────────────────────────────────────────
+\begin{frame}{<<< labels.executive_summary >>>}
+  \vfill
+  \begin{center}
+  \begin{minipage}{0.90\textwidth}
+    \centering
+    \IncidentSummary
+  \end{minipage}
+  \end{center}
+  \vfill
+\end{frame}
+
+% ── Incident Assessment ────────────────────────────────────────────────
+\begin{frame}[shrink=5]{<<< labels.incident_assessment >>>}
+  \small
+  \setlength{\tabcolsep}{6pt}
+  \renewcommand{\arraystretch}{1.2}
+  \rowcolors{2}{white}{brandSurface}
+  \begin{tabularx}{\textwidth}{>{\bfseries}M{0.32\textwidth}C}
+    \rowcolor{brandPrimary}
+    \textcolor{white}{\textbf{<<< labels.criterion >>>}} & \textcolor{white}{\textbf{<<< labels.assessment >>>}} \\
+    <<< labels.summary_description >>> & \IncidentSummaryShort \\
+    <<< labels.incident_type >>> & \IncidentType \\
+    <<< labels.effects >>> & \IncidentEffects \\
+    <<< labels.incident_date >>> & \IncidentDate \\
+    <<< labels.root_cause >>> & \RootCause \\
+    <<< labels.origin >>> & \IncidentOrigin \\
+    <<< labels.affected_users >>> & \AffectedUsers \\
+    <<< labels.incident_duration >>> & \IncidentDuration \\
+    <<< labels.geographic_distribution >>> & \GeographicDistribution \\
+    <<< labels.severity >>> & \textbf{\textcolor{brandAlert}{\Severity}} \\
+    <<< labels.economic_impact >>> & \EconomicImpact \\
+  \end{tabularx}
+\end{frame}
+
+% ── Incident Timeline ──────────────────────────────────────────────────
+\begin{frame}[allowframebreaks]{<<< labels.timeline >>>}
+  \footnotesize
+  \begin{itemize}
+    \TimelineItems
+  \end{itemize}
+\end{frame}
+
+% ── Incident Analysis ──────────────────────────────────────────────────
+\begin{frame}{<<< labels.affected_systems >>>}
+  \begin{itemize}
+    \AffectedSystemsItems
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[allowframebreaks]{<<< labels.attack_analysis >>>}
+  \textbf{<<< labels.root_cause >>>}: \RootCause
+  \vspace{0.45cm}
+  \AttackAnalysis
+\end{frame}
+
+% ── Follow-up Actions ──────────────────────────────────────────────────
+\begin{frame}{<<< labels.actions_implemented >>>}
+  \begin{itemize}
+    \ImmediateActionsItems
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{<<< labels.post_incident_actions >>>}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \textbf{<<< labels.immediate_actions >>>}\\
+      {\footnotesize\underline{<<< labels.immediate_window >>>}}
+      \vspace{0.35em}
+      \begin{itemize}\footnotesize
+        \ImmediateActionsItems
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{<<< labels.mid_range_actions >>>}\\
+      {\footnotesize\underline{<<< labels.mid_range_window >>>}}
+      \vspace{0.35em}
+      \begin{itemize}\footnotesize
+        \PostIncidentActionsItems
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{<<< labels.long_term_actions >>>}\\
+      {\footnotesize\underline{<<< labels.long_term_window >>>}}
+      \vspace{0.35em}
+      \begin{itemize}\footnotesize
+        \LongTermActionsItems
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── Conclusion ─────────────────────────────────────────────────────────
+\begin{frame}{<<< labels.conclusion >>>}
+  \ConclusionText
+\end{frame}
+
+% ── References & Annexes ───────────────────────────────────────────────
+\begin{frame}{<<< labels.references >>>}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      \begin{enumerate}\small
+        \ReferencesItems
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.40\textwidth}
+      \textbf{<<< labels.annexes >>>}
+      \vspace{0.35em}
+
+      \small\AnnexesText
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── Closing ────────────────────────────────────────────────────────────
+\begin{frame}
+  \vfill
+  \centering
+  {\Huge\bfseries <<< labels.thank_you >>>\par}
+  \vspace{0.4em}
+  {\Large\textcolor{brandNeutral}{<<< labels.questions >>>}\par}
+  \vspace{1em}
+  {\small <<< labels.contact >>>: <<< company.contact_email >>>}
+  \vfill
+\end{frame}
+
+\end{document}
