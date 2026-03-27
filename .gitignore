@@ -1,0 +1,32 @@
+# Environment files
+.env
+*.env
+sample.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+venv/
+.venv/
+activate
+
+# Generated outputs
+outputs/
+*.html
+
+# Incident input data (sensitive)
+inputs/
+*.zip
+
+# Text files with incident data (but not requirements)
+incident*.txt
+!requirements.txt
+
+# Compiled binaries
+generate_report
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,29 @@
+{
+  "brand": {
+    "primary": "CD0000",
+    "success": "5C5C5C",
+    "alert": "C20100",
+    "warning": "EDEF00",
+    "info": "24CBE5",
+    "neutral": "5C5C5C",
+    "surface": "F9F9F9",
+    "dark": "000000",
+    "soft": "DCDDDE"
+  },
+  "company": {
+    "name": {
+      "pt": "Eurotux",
+      "en": "Eurotux"
+    },
+    "department": {
+      "pt": "Departamento de Ciberseguranca",
+      "en": "Cybersecurity Department"
+    },
+    "security_team": {
+      "pt": "Equipa de Seguranca / SOC",
+      "en": "Security Team / SOC"
+    },
+    "contact_email": "soc@eurotux.com",
+    "logo_source": "config/logo.png"
+  }
+}
